@@ -1,0 +1,57 @@
+name: Build iOS IPA & Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build Unsigned iOS IPA
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Decode MFi-v3 credentials
+        env:
+          MFI_CERT_B64: ${{ secrets.MFI_CERTIFICATE_P7B_B64 }}
+          MFI_KEY_B64: ${{ secrets.MFI_IDENTITY_PK8_B64 }}
+        run: |
+          if [[ -z "$MFI_CERT_B64" || -z "$MFI_KEY_B64" ]]; then
+            echo "::error::Missing MFI_CERTIFICATE_P7B_B64 or MFI_IDENTITY_PK8_B64 repository secret."
+            exit 1
+          fi
+          mkdir -p iReloc/Resources/MFi
+          printf '%s' "$MFI_CERT_B64" | base64 --decode > iReloc/Resources/MFi/certificate.p7b
+          printf '%s' "$MFI_KEY_B64" | base64 --decode > iReloc/Resources/MFi/identity.pk8
+
+      - name: Build unsigned IPA
+        run: ./scripts/build_release.sh
+
+      - name: Wipe MFi-v3 credentials from runner
+        if: always()
+        run: rm -f iReloc/Resources/MFi/certificate.p7b iReloc/Resources/MFi/identity.pk8
+
+      - name: Upload IPA workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: iReloc-IPA
+          path: build/iReloc-v*.ipa
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            build/iReloc-v*.ipa
+          generate_release_notes: true
