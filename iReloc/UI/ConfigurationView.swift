@@ -584,13 +584,15 @@ struct ConfigurationView: View {
     // MARK: - Section 5: About & Website
 
     private var aboutSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let websiteURL = RLIntegrityGuard.officialWebsiteURL()
+        let websiteDisplay = RLIntegrityGuard.officialWebsiteDisplay()
+        return VStack(alignment: .leading, spacing: 8) {
             sectionTitle(L10n.tr("settings.section.about"))
 
             VStack(spacing: 0) {
                 Button {
                     iRelocTheme.hapticLight()
-                    if let url = URL(string: "https://ireloc.com") {
+                    if let url = websiteURL {
                         openURL(url)
                     }
                 } label: {
@@ -601,7 +603,7 @@ struct ConfigurationView: View {
                             .foregroundStyle(iRelocTheme.onSurface)
                         Spacer(minLength: 4)
                         HStack(spacing: 4) {
-                            Text("iReloc.com")
+                            Text(websiteDisplay)
                                 .font(.subheadline.weight(.medium))
                                 .environment(\.layoutDirection, .leftToRight)
                             Image(systemName: "arrow.up.forward")
@@ -687,6 +689,13 @@ struct ConfigurationView: View {
                 .disabled(updateChecker.isChecking)
             }
             .background(iRelocTheme.cardSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .onAppear {
+            RLIntegrityGuard.attestAboutViewRendered(
+                withWebsiteURL: websiteURL,
+                displayDomain: websiteDisplay
+            )
+            viewModel.refreshIntegrityState(requireLaunchHooks: false)
         }
         .padding(.bottom, 16)
     }
@@ -866,30 +875,39 @@ final class AppUpdateChecker: ObservableObject {
 
     private var hasCheckedOnLaunch = false
 
-    private static let githubOwner = "copymuse"
-    private static let githubRepo = "iReloc"
+    private static var githubOwner: String { RLIntegrityGuard.officialGitHubOwner() }
+    private static var githubRepo: String { RLIntegrityGuard.officialGitHubRepo() }
 
     static var cloudflareManifestURL: URL? {
+        let host = RLIntegrityGuard.officialUpdateHost()
+        let path = RLIntegrityGuard.officialUpdatePath()
+        guard !host.isEmpty, !path.isEmpty else { return nil }
         var components = URLComponents()
         components.scheme = "https"
-        components.host = "ireloc.com"
-        components.path = "/api/version"
+        components.host = host
+        components.path = path
         return components.url
     }
 
     static var githubReleasesAPIURL: URL? {
+        let owner = githubOwner
+        let repo = githubRepo
+        guard !owner.isEmpty, !repo.isEmpty else { return nil }
         var components = URLComponents()
         components.scheme = "https"
         components.host = "api.github.com"
-        components.path = "/repos/\(githubOwner)/\(githubRepo)/releases/latest"
+        components.path = "/repos/\(owner)/\(repo)/releases/latest"
         return components.url
     }
 
     static var githubReleasesPageURL: URL? {
+        let owner = githubOwner
+        let repo = githubRepo
+        guard !owner.isEmpty, !repo.isEmpty else { return nil }
         var components = URLComponents()
         components.scheme = "https"
         components.host = "github.com"
-        components.path = "/\(githubOwner)/\(githubRepo)/releases"
+        components.path = "/\(owner)/\(repo)/releases"
         return components.url
     }
 
@@ -911,6 +929,7 @@ final class AppUpdateChecker: ObservableObject {
     func checkOnLaunchIfNeeded() async {
         guard !hasCheckedOnLaunch else { return }
         hasCheckedOnLaunch = true
+        RLIntegrityGuard.attestUpdateChecker(withManifestURL: Self.cloudflareManifestURL)
         _ = await checkNow()
     }
 

@@ -1,4 +1,5 @@
 #import "RLASN1DER.h"
+#import "RLIntegrityGuard.h"
 #import "RLMFiSigner.h"
 #import "RLStreamSocket.h"
 #import "RLIAP2Wire.h"

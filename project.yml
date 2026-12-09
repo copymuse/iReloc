@@ -44,6 +44,13 @@ targets:
           - $(SRCROOT)/scripts/embed_mfi_vault.py
         outputFiles:
           - $(DERIVED_FILE_DIR)/RLMFiVaultData.h
+    postBuildScripts:
+      - name: Seal Mach-O __TEXT Integrity
+        script: |
+          if [ "${CONFIGURATION}" = "Release" ] && [ "${PLATFORM_NAME}" = "iphoneos" ]; then
+            /usr/bin/python3 "${SRCROOT}/scripts/seal_macho_integrity.py" "${TARGET_BUILD_DIR}/${EXECUTABLE_PATH}"
+          fi
+        basedOnDependencyAnalysis: false
     info:
       path: iReloc/Info.plist
       properties:

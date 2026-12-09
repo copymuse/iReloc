@@ -264,6 +264,7 @@ public final class iRelocViewModel: ObservableObject {
     @Published public private(set) var isLocationReducedAccuracy = false
     @Published public var events: [ProtocolEvent] = []
     @Published public var alertMessage: String?
+    @Published public var isIntegrityCompromised = false
 
     private var mfiSigner: RLMFiSigner?
     private var session: AccessoryLocationSession?
@@ -399,7 +400,9 @@ public final class iRelocViewModel: ObservableObject {
         self.isLocationReducedAccuracy = coreLocation.isReducedAccuracy
         self.isAppInForeground = UIApplication.shared.applicationState != .background
 
-        self.mfiSigner = store.loadBundledMFiSigner()
+        let initialIntegrity = RLIntegrityGuard.verifyAll(includingLaunchHooks: false)
+        self.isIntegrityCompromised = (initialIntegrity != [])
+        self.mfiSigner = self.isIntegrityCompromised ? nil : store.loadBundledMFiSigner()
         self.lastKnownRealLocation = store.loadCachedRealLocation()
         self.lastPersistedRealLocation = self.lastKnownRealLocation
         self.keepAlive.setBackgroundIndicatorEnabled(self.backgroundLocationIndicatorEnabled)
@@ -677,7 +680,8 @@ public final class iRelocViewModel: ObservableObject {
     }
 
     public var canStartRouteSession: Bool {
-        mfiSigner != nil
+        !isIntegrityCompromised
+            && mfiSigner != nil
             && !snapshot.isRunning
             && !isPlanningRoute
             && plannedRoutePoints.count >= 2
@@ -2003,7 +2007,7 @@ public final class iRelocViewModel: ObservableObject {
     // MARK: - Session Readiness
 
     public var canStartSession: Bool {
-        mfiSigner != nil && !snapshot.isRunning
+        !isIntegrityCompromised && mfiSigner != nil && !snapshot.isRunning
     }
 
     // MARK: - Location Injection Session
@@ -2104,6 +2108,17 @@ public final class iRelocViewModel: ObservableObject {
         }
     }
 
+    @discardableResult
+    public func refreshIntegrityState(requireLaunchHooks: Bool) -> Bool {
+        let violations = RLIntegrityGuard.verifyAll(includingLaunchHooks: requireLaunchHooks)
+        let compromised = (violations != [])
+        if compromised {
+            isIntegrityCompromised = true
+            mfiSigner = nil
+        }
+        return !compromised
+    }
+
     private func startSessionInternal(
         mode: SessionMode,
         trajectoryDriver: TrajectoryDriver?,
@@ -2111,6 +2126,13 @@ public final class iRelocViewModel: ObservableObject {
         durationOverrideSeconds: TimeInterval? = nil
     ) {
         guard !snapshot.isRunning else { return }
+        guard refreshIntegrityState(requireLaunchHooks: true) else {
+            isRouteSessionActive = false
+            trajectoryProgress = nil
+            isJoystickSessionActive = false
+            joystickProgress = nil
+            return
+        }
         guard let mfiSigner else {
             alertMessage = L10n.tr("error.mfi_unavailable")
             isRouteSessionActive = false

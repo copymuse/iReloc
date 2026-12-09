@@ -42,6 +42,8 @@ struct ContentView: View {
             }
             .task {
                 await updateChecker.checkOnLaunchIfNeeded()
+                try? await Task.sleep(nanoseconds: 4_500_000_000)
+                viewModel.refreshIntegrityState(requireLaunchHooks: true)
             }
         .irelocOnChange(of: scenePhase) { phase in
             if phase == .active {
