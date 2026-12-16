@@ -233,22 +233,21 @@ public enum RouteTransportPreset: String, CaseIterable, Codable, Identifiable, S
         case .walking: return 2.0...12.0
         case .running: return 5.0...30.0
         case .cycling: return 5.0...72.0
-        case .driving: return 10.0...480.0
+        // 320 is the highest multiple of the 5 km/h step (from 10) that does not
+        // exceed the 200 mph ceiling (321.9 km/h). (320 - 10) / 5 = 62 exactly.
+        case .driving: return 10.0...320.0
         }
     }
 
     /// Slider domain in the active display unit. Walk, run, and cycle keep the
-    /// same physical endpoints in either unit. Drive uses round ceilings of
-    /// 480 km/h and 300 mph, extended just far enough that both ends equal
-    /// `RouteGeometry.maxRouteSpeedMps` (300 mph = 482.8 km/h).
+    /// same physical endpoints in either unit. Drive ends on the 5-unit grid:
+    /// 10...320 km/h and 5...200 mph. 200 mph is the canonical ceiling; 320 km/h
+    /// is the last clean km/h detent under that ceiling (198.8 mph).
     public func speedRange(in unit: SpeedUnit) -> ClosedRange<Double> {
         if self == .driving {
             switch unit {
-            case .kilometersPerHour:
-                let cap = unit.displayValue(fromMetersPerSecond: RouteGeometry.maxRouteSpeedMps)
-                return speedRangeKmh.lowerBound...max(speedRangeKmh.upperBound, cap)
-            case .milesPerHour:
-                return 5.0...300.0
+            case .kilometersPerHour: return speedRangeKmh
+            case .milesPerHour: return 5.0...200.0
             }
         }
         let kmh = speedRangeKmh
@@ -291,9 +290,9 @@ public enum RouteTransportPreset: String, CaseIterable, Codable, Identifiable, S
         case (.cycling, .milesPerHour):
             return [8, 10, 12, 15, 20, 25]
         case (.driving, .kilometersPerHour):
-            return [30, 50, 60, 80, 100, 120, 160, 200, 320, 480]
+            return [30, 50, 60, 80, 100, 120, 160, 200, 250, 320]
         case (.driving, .milesPerHour):
-            return [20, 30, 40, 50, 60, 75, 100, 125, 200, 300]
+            return [20, 30, 40, 50, 60, 75, 100, 125, 150, 200]
         default:
             return []
         }
@@ -567,9 +566,9 @@ public struct RoutePlanningResult: Sendable {
 public enum RouteGeometry {
     /// Slowest route speed the simulator will hold, in meters per second.
     public static let minRouteSpeedMps = 0.3
-    /// Fastest route speed: 300 mph (482.8032 km/h). Internal motion uses m/s;
-    /// km/h and mph sliders both clamp to this value.
-    public static let maxRouteSpeedMps = 300.0 * (SpeedUnit.metersPerMile / 3600.0)
+    /// Fastest route speed: 200 mph = 89.408 m/s = 321.8688 km/h.
+    /// Internal motion uses m/s; every route clamp uses this value.
+    public static let maxRouteSpeedMps = 200.0 * (SpeedUnit.metersPerMile / 3600.0)
 
     public static func clampRouteSpeedMps(_ mps: Double) -> Double {
         guard mps.isFinite else { return minRouteSpeedMps }
@@ -1882,7 +1881,7 @@ public final class TrajectoryDriver: @unchecked Sendable {
             var actualMovedMeters = 0.0
             // Segments can be as short as the 0.25 m dedup. A fixed 64-iteration
             // budget truncates a tick once speed × dt exceeds 64 segments, which
-            // silently slows anything near the 300 mph ceiling on a dense road
+            // silently slows anything near the 200 mph ceiling on a dense road
             // polyline (and a 5 s catch-up even at ordinary speeds).
             var iterations = 0
             let iterationBudget = max(64, Int(ceil(stepMeters / 0.25)) + 8)
@@ -2053,7 +2052,9 @@ public final class TrajectoryDriver: @unchecked Sendable {
 
         // 2. Look-ahead turn deceleration.
         // At or below the previous 50 m/s engine cap the 45 m ceiling is unchanged.
-        // Above that, look ahead ~3 s so a ~300 mph cruise still sees the next corner.
+        // Above that, look ahead ~3 s. At the 200 mph ceiling (89.4 m/s) that is
+        // ~268 m: enough to start shedding speed before a corner, not a full stop
+        // (that needs ~800 m at the 4.9 m/s² driving deceleration).
         let lookAheadScale = max(8.0, baseSpeedMps * 3.0)
         let lookAhead = baseSpeedMps <= 50.0 ? min(45.0, lookAheadScale) : lookAheadScale
         let turnFactor = upcomingTurnSpeedFactorLocked(lookAheadMeters: lookAhead)
@@ -2072,6 +2073,8 @@ public final class TrajectoryDriver: @unchecked Sendable {
                 shouldBrakeAtEnd = true
             }
         }
+        // Same gate as look-ahead. At 200 mph the zone is ~224 m (~2.5 s), which
+        // begins the end-of-route slowdown without braking for most of a short route.
         let brakeScale = max(6.0, baseSpeedMps * 2.5)
         let brakeZone = baseSpeedMps <= 50.0 ? min(30.0, brakeScale) : brakeScale
         if shouldBrakeAtEnd, remainingToStop < brakeZone {
