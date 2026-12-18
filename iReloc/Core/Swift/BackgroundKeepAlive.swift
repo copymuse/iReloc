@@ -376,7 +376,7 @@ public final class BackgroundKeepAlive: NSObject, CLLocationManagerDelegate {
     private func startWatchdog() {
         stopWatchdog()
         let timer = DispatchSource.makeTimerSource(queue: .main)
-        timer.schedule(deadline: .now() + 30.0, repeating: 30.0, leeway: .seconds(5))
+        timer.schedule(deadline: .now() + 10.0, repeating: 10.0, leeway: .seconds(2))
         timer.setEventHandler { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, self.isActive, self.locationSubscriptionActive else { return }
@@ -387,7 +387,7 @@ public final class BackgroundKeepAlive: NSObject, CLLocationManagerDelegate {
                     ? self.lastLocationCallbackAt
                     : self.subscriptionActivatedAt
                 let stalled = referenceTime > 0
-                    && (Self.monotonicNow - referenceTime) >= 25.0
+                    && (Self.monotonicNow - referenceTime) >= 12.0
                 if !self.isLocationUpdating {
                     self.startBackgroundLocation(forceRestart: false)
                     self.emitStatus("keepalive_location_restarted")

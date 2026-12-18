@@ -2536,7 +2536,7 @@ public final class iRelocViewModel: ObservableObject {
         subscriptionPulseTask?.cancel()
         subscriptionPulseTask = Task { @MainActor [weak self] in
             for attempt in 1...3 {
-                let delayNs: UInt64 = attempt == 1 ? 1_500_000_000 : 2_000_000_000
+                let delayNs: UInt64 = attempt == 1 ? 800_000_000 : 2_000_000_000
                 try? await Task.sleep(nanoseconds: delayNs)
                 guard !Task.isCancelled, let self, self.snapshot.isRunning else { return }
                 if !self.snapshot.activeSentences.isEmpty { return }
@@ -2786,7 +2786,7 @@ public final class iRelocViewModel: ObservableObject {
             }
             lastAccessoryVerticalAccuracy = telemetry.verticalAccuracy >= 0 ? telemetry.verticalAccuracy : nil
             lastAccessoryReportedCoordinate = CLLocationCoordinate2D(latitude: telemetry.latitude, longitude: telemetry.longitude)
-            if consecutiveVertAccIncreases >= 6 && telemetry.verticalAccuracy >= 20.0 {
+            if consecutiveVertAccIncreases >= 4 && telemetry.verticalAccuracy >= 15.0 {
                 isDeadReckoningFrozen = true
             }
         } else {
@@ -2835,7 +2835,8 @@ public final class iRelocViewModel: ObservableObject {
             consecutiveLockLossCount += 1
             // Tolerate brief transient lag on tight turns (3 misses while still accessory-sourced;
             // 2 misses if internal GPS took over; immediate hold if @ClxADL dead-reckoning froze).
-            let requiredMisses = (telemetry.isProducedByAccessory == true) ? 3 : 2
+            // Internal GPS already took over and is far away: unambiguous snapback, react on first miss.
+            let requiredMisses = (telemetry.isProducedByAccessory == true) ? 3 : (distance > 500.0 ? 1 : 2)
             if !isDeadReckoningFrozen && consecutiveLockLossCount < requiredMisses {
                 return
             }

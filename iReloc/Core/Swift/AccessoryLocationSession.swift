@@ -404,7 +404,7 @@ public final class AccessoryLocationSession {
                             reconnectDelay = 0.5
                         } else {
                             consecutiveFailures += 1
-                            reconnectDelay = min(30.0, 0.5 * pow(2.0, Double(min(consecutiveFailures - 1, 6))))
+                            reconnectDelay = min(15.0, 0.5 * pow(2.0, Double(min(consecutiveFailures - 1, 6))))
                         }
                         self.onReconnecting?()
                         self.emitEvent("virtual_accessory_reconnecting", details: [
@@ -431,7 +431,7 @@ public final class AccessoryLocationSession {
                         finalSnapshot.lastError = message
                         self.onSnapshot(finalSnapshot)
                         self.onReconnecting?()
-                        reconnectDelay = min(30.0, 0.5 * pow(2.0, Double(min(consecutiveFailures - 1, 6))))
+                        reconnectDelay = min(15.0, 0.5 * pow(2.0, Double(min(consecutiveFailures - 1, 6))))
                     }
                 }
                 if shouldReconnect {
@@ -658,7 +658,7 @@ public final class AccessoryLocationSession {
                         let nextDue = activeSentences.map { id -> TimeInterval in
                             let last = lastSent[id] ?? -.infinity
                             let minReq = minIntervals[id] ?? 0.25
-                            let required = burstActive ? max(0.25, minReq) : max(effectiveInterval, minReq)
+                            let required = burstActive ? minReq : max(effectiveInterval, minReq)
                             return last.isFinite ? (last + required) : now
                         }.min() ?? (now + 1.0)
                         pollSlice = min(2.0, max(0.01, nextDue - now))
@@ -797,7 +797,7 @@ public final class AccessoryLocationSession {
                     let due = activeSentences.sorted().filter { id in
                         let last = lastSent[id] ?? -.infinity
                         let minReq = minIntervals[id] ?? 0.25
-                        let required = burstActive ? max(0.25, minReq) : max(effectiveInterval, minReq)
+                        let required = burstActive ? minReq : max(effectiveInterval, minReq)
                         return tickNow - last >= required
                     }
                     if !due.isEmpty {
@@ -871,8 +871,17 @@ public final class AccessoryLocationSession {
                         let locMsg = try NMEAGenerator.locationMessage(sentences: outgoing)
                         try link.send(locMsg)
 
+                        // Anchor cadence to the scheduled instant so synthesis/ACK wait
+                        // does not stretch the period or drift the phase. If we fell more
+                        // than 1.5 periods behind, re-anchor to now (no catch-up burst).
                         for id in due {
-                            lastSent[id] = tickNow
+                            let minReq = minIntervals[id] ?? 0.25
+                            let required = burstActive ? minReq : max(effectiveInterval, minReq)
+                            if let prev = lastSent[id], tickNow - prev < required * 1.5 {
+                                lastSent[id] = prev + required
+                            } else {
+                                lastSent[id] = tickNow
+                            }
                         }
                         let hadError = snapshot.lastError != nil
                         snapshot.packetsAcknowledged += 1
